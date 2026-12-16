@@ -28,6 +28,9 @@ Policy optimization often reuses trajectories collected under an earlier policy.
 
 We make three contributions. First, we document a full-budget 4B ALFWorld comparison of official CISPO and GSPO, including the size and recovery of validation drawdowns. Second, we compare the two update styles in a 0.5B Sokoban task with a four-action policy and examine why the earlier GSM8K and 0.5B ALFWorld settings gave weaker evidence. Third, we run a same-platform GSPO-style clipping ablation in Sokoban with paired initialization and separate evaluation maps. The \href{https://github.com/yf2685-beep/agentic-rl-stability-lab}{project repository} contains the training code and experiment records.
 
+\paragraph{How the study developed.}
+The proposal began with a low-cost GSM8K comparison and treated a small multi-turn environment as a stretch goal. The GSM8K pilot established an inexpensive training and evaluation loop, yet the wider token bound was rarely active and the expected late decline did not appear. We used the 4B ALFWorld comparison to check the original-scale behavior before interpreting that pilot. We then used Sokoban to obtain a completed small-model comparison in an interactive environment and added a same-platform ablation to address the contribution of clipping directly. The two multi-turn settings answer complementary questions about method behavior and about one component of the update.
+
 \section{Related Work}
 \paragraph{Importance-ratio control.}
 \citet{schulman2017ppo} use a clipped surrogate to constrain incentives for large changes in the policy ratio while reusing rollouts. The original method does not address the choice between response-token and trajectory-level ratios for language-model agents. \citet{zheng2025gspo} define a length-normalized sequence ratio and clip at the sequence level, reporting stable large-scale language-model RL. Their evidence motivates our sequence-level comparison under multi-turn interaction and a much smaller model.
@@ -64,6 +67,9 @@ The official 4B methods serve as each other's comparator. The ALFWorld validatio
 \paragraph{Research questions.}
 RQ1 asks whether official CISPO gains an early lead and then loses more performance than official GSPO in 4B ALFWorld. We compare the two full learning curves. RQ2 asks whether a small-model task can reveal a similar difference. We compare the two Sokoban update styles and use the GSM8K pilot and small ALFWorld runs to interpret task choice. RQ3 asks whether clipping itself contributes within the Sokoban GSPO-style objective. We compare paired curves and final test success with clipping enabled and disabled.
 
+\paragraph{Statistical unit.}
+We predefine the end of training as the checkpoint for the final comparison. Estimating training variability requires complete runs under independent training seeds. A validation point is one measurement on a policy's trajectory, and four attempts on one Sokoban map share the same underlying puzzle. This distinction matters even when two runs use the same evaluation seed: repeated measurements can describe that pair precisely while leaving variability across retraining unresolved. The completed results below are descriptive. Section~\ref{sec:extension} specifies the planned inferential comparison.
+
 \section{Experimental Setup}
 \paragraph{ALFWorld.}
 We use the text-based environment of \citet{shridhar2021alfworld}, with its training split and \texttt{valid\_seen} validation split. The 4B policy starts from the same Qwen3-4B checkpoint already trained for ALFWorld and uses full-parameter updates on four H200 GPUs. Each of the 200 iterations collects eight rollouts for each of 16 training tasks, with at most 50 interactions per rollout. Each validation point contains 128 sampled trajectories, and validation runs every five iterations. The learning rate is $10^{-6}$ and the reference KL coefficient is $0.01$. Both runs disable extra sequence masking. The completed pair uses environment, data-sampler and vLLM seeds $(0,1,0)$. The exploratory 0.5B ALFWorld jobs use a generic Qwen2.5-0.5B-Instruct initialization and are considered separately.
@@ -74,11 +80,14 @@ We use generated $6\times6$ single-box boards with generation search depth 30 an
 \paragraph{GSM8K pilot.}
 We use Qwen2.5-0.5B-Instruct with LoRA on the 7,473 training problems in GSM8K \citep{cobbe2021verifiers}. Four configurations combine narrow or wide clipping with token- or sequence-level ratios. Each run uses 300 optimizer steps and one seed. Evaluation uses the first 200 test questions with eight sampled answers each. We count answer-level exact matches. These single-turn tasks provide an inexpensive pilot with an automatic correctness reward.
 
+\paragraph{Implementation and comparability.}
+The ALFWorld run uses the pinned ARLArena training implementation, including group-based advantages, a shared invalid-action penalty and the same rollout and validation schedules for both official methods. The Sokoban trainer uses PyTorch and PEFT, computes the categorical probabilities over the four admissible actions, and logs both reference and behavior-policy KL over that action distribution. The Colab comparison and the Torch ablation use the same task design but different runtimes. The Torch pair is the appropriate within-platform comparison for the clipping switch. For the two Torch runs we verified the common starting adapter and development-set performance before training. Training iterations denote rollout batches, so the ALFWorld, Sokoban and GSM8K iteration counts should be interpreted within their respective implementations.
+
 \section{Findings and Implications}
 \subsection{RQ1. Stability of the 4B ALFWorld methods}
 Figure~\ref{fig:curves}A shows that CISPO leads at all ten validation points from step 5 through step 50 and reaches 50\% at step 35, compared with step 60 for GSPO. The first evaluation occurs after five training steps, and the step-5-to-step-50 gains are similar (21.88 and 22.66 points). We therefore report early observed performance without estimating the initial learning rate from these curves.
 
-CISPO peaks at 82.81\% at step 105 and then loses 50.78 points by step 170. It finishes at 46.88\% (60/128), below 50\% at each of the last eight evaluations. GSPO falls from 61.72\% at step 95 to 38.28\% at step 135, exceeds the pre-drawdown level at step 145 and finishes at 85.94\% (110/128). The final gap is 39.06 points (Table~\ref{tab:results}). CISPO's valid-action rate falls to 49.93\% at the final training step, while GSPO's is 99.53\%. The maximum recorded pre-clipping gradient norms are 39.26 and 1.07, respectively. These diagnostics accompany the difference in behavior. The validation curves establish the observed ordering and recovery under the tested seed.
+CISPO peaks at 82.81\% at step 105 and then loses 50.78 points by step 170. It finishes at 46.88\% (60/128), below 50\% at each of the last eight evaluations. GSPO falls from 61.72\% at step 95 to 38.28\% at step 135, exceeds the pre-drawdown level at step 145 and finishes at 85.94\% (110/128). The final gap is 39.06 points (Table~\ref{tab:results}). CISPO's valid-action rate falls to 49.93\% at the final training step, while GSPO's is 99.53\%. The maximum recorded pre-clipping gradient norms are 39.26 and 1.07, respectively. These diagnostics accompany the difference in behavior. The validation curves establish the observed ordering and recovery under the tested seed. They also qualify two predictions from the proposal. The first five steps are unobserved, so the later early lead leaves the initial learning-speed prediction open. The 23.44-point GSPO drawdown is direct evidence against a strictly monotonic improvement hypothesis. The recovered performance is the reason its overall stability profile differs from CISPO's. Both observations are relevant to reproducing ARLArena's qualitative finding, which concerns the evolution of success after early gains.
 
 \begin{figure*}[t]
   \centering
@@ -114,7 +123,31 @@ Setting & Policy & Final validation & Max. drawdown (pp) & Held-out test \\
 \subsection{RQ2. Small-model task choice}
 The original 0.5B Sokoban experiments give the qualitative ordering seen in the 4B comparison. CISPO-style reaches a higher development peak at iteration 10 (30.21\%) and finishes at 12.50\%. GSPO-style peaks at 25.00\% at iteration 70 and finishes at 21.88\%. Its maximum drawdown is smaller (9.38 vs. 17.71 points), and it solves 37 of 192 held-out attempts, versus 22 for CISPO-style and 31 for the initial model. Mean reference KL during training is 0.120 for GSPO-style and 0.478 for CISPO-style.
 
-Two preliminary results help explain our choice of Sokoban. On GSM8K, the four final answer accuracies span 36.88--39.69\%, with 39.06\% for wide token clipping and 36.88\% for narrow sequence clipping. The latter clips more often and ends at lower reference KL, with no observed accuracy advantage in the pilot. In 0.5B ALFWorld, the archived CISPO run has 0/128 successes at step 125, and nearly every action at that point selects the first candidate. Most are \texttt{examine} despite a legal-action rate near 100\%. The small-model GSPO run did not complete a matching comparison. Sokoban offered a compact action space and enough successful rollouts to compare two trained policies. Because task, policy interface and initialization vary across these studies, we treat the task-choice explanation as a hypothesis about learning signal.
+\paragraph{GSM8K as a pilot.}
+Table~\ref{tab:pilot} reports all four pilot variants. The wider token bound is active in only 0.023\% of the reported token units on average. Narrow sequence clipping is active much more frequently and ends with the lowest reference KL of the four variants. Its final answer accuracy is still below the wider token variant. The clip fractions use different counting units and show when each rule engaged on its own terms. All four variants retain clipping and the wider token variant is a PPO-style surrogate with a larger upper bound. Official CISPO uses a detached weight in a different surrogate. The pilot leaves open how either exact official method would behave in a matched GSM8K experiment.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Clipping variant & Accuracy (\%) & Clip (\%) & Ref. KL \\
+\midrule
+Token, narrow & 39.69 & 0.062 & 0.00314 \\
+Token, wide & 39.06 & 0.023 & 0.00323 \\
+Sequence, narrow & 36.88 & 33.260 & 0.00224 \\
+Sequence, wide & 38.44 & 0.938 & 0.00284 \\
+\bottomrule
+\end{tabular}
+\caption{GSM8K pilot at one training seed. Accuracy is the final per-answer exact-match rate. Clip percentages are means over logged training steps with token- or sequence-level counting. Reference KL is averaged over the last 30 training steps.}
+\label{tab:pilot}
+\end{table}
+
+\paragraph{Behavior in 0.5B ALFWorld.}
+The archived CISPO run starts at 1/128 validation successes and reaches 0/128 by step 5. At step 125, all 128 validation trajectories exhaust the 50-action budget. Out of 6{,}400 actions, 6{,}393 select the first candidate, and 6{,}269 are \texttt{examine}. None are \texttt{take} or \texttt{put}, despite 99.95\% legal actions. In one recorded task involving a hot mug, the agent goes to a cabinet and examines it 49 times while the environment continues to report that it is closed. The candidate list provides an action that would open it. This case shows why legal-action rate is an auxiliary diagnostic and goal completion remains the primary measure.
+
+Training rewards task completion and penalizes illegal actions. A legal, unproductive action can receive positive relative advantage within a group containing penalized trajectories. That incentive is consistent with the observed first-candidate behavior. The trace does not establish how much the reward, candidate order or update objective contributed to it. The small-model GSPO attempt stopped before completing an equivalent comparison, so we cannot attribute this behavior to a difference between methods at 0.5B. Sokoban provides a four-action environment with a measurable initial success rate. The change also alters the task and action interface, leaving a direct task-difficulty comparison untested.
 
 \subsection{RQ3. Effect of the GSPO-style clipping switch}
 Both Torch Sokoban runs start at 14.58\% development success and 15.63\% independent-test success. The unclipped policy reaches 30.21\% development success at iteration 10 and falls to 6.25\% at iteration 100, a 23.96-point maximum drawdown. The clipped policy reaches 23.96\% at iteration 80 and ends at 15.63\%, an 8.33-point drawdown (Figure~\ref{fig:curves}B). The unclipped run therefore leads early in the observed curve, while clipping improves the endpoint and reduces drawdown in the paired comparison.
@@ -124,13 +157,58 @@ On independent test maps, the clipped final policy solves 40 of 192 episodes (20
 \subsection{Implications}
 Across the completed multi-turn settings, an early lead can coexist with a large late decline. Evaluations at a fixed final budget and the size and recovery of drawdowns preserve information that peak-only reporting loses. The paired 0.5B result makes constrained Sokoban a practical setting for testing which ratio controls contribute to stability. The 4B experiment places that result in context by showing a similar performance pattern in a richer, open-text action setting with full-model updates.
 
+\section{Proposal Coverage and Follow-up Experiments}
+\label{sec:extension}
+
+\subsection{Coverage of the proposal and course feedback}
+The original proposal asked for a low-cost implementation, a controlled clipping comparison and a diagnosis of late degradation. We completed the small-model implementation and the stretch multi-turn experiment, and observed consistent relative stability patterns across the completed ALFWorld and Sokoban comparisons. The corroboration is qualitative and conditional on the tasks, methods and seeds used. The expected wide-clipping collapse did not appear on GSM8K, and GSPO's ALFWorld curve was nonmonotonic. The proposed 0.5B-to-1.5B comparison under a common task and initialization protocol remains open. Our 4B anchor and 0.5B task adaptation differ in several ways beyond parameter count.
+
+The project discussion also called for a small-model improvement beyond the clipping comparison and a significance test. The GSPO clipping toggle provides a direct within-objective comparison, while the proposed sequence-masking interventions have yet to be evaluated with the small model. A 4B CISPO-SM smoke test established that the training and export path could run for one iteration. Its budget and model size make it unsuitable as evidence for the small-model extension. Our existing diagnostics characterize the observed degradation. Testing the proposed mechanism requires the joint distribution of importance ratios and advantage signs before degradation and a paired intervention. Table~\ref{tab:coverage} summarizes the evidence against the three directions raised in the project discussion.
+
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{.22\textwidth}p{.37\textwidth}p{.35\textwidth}@{}}
+\toprule
+Project direction & Evidence in this report & Remaining question \\
+\midrule
+Evaluate the stability claim in multi-turn agentic RL &
+Completed 4B ALFWorld method comparison and 0.5B Sokoban comparison with an independent test split. &
+Can the pattern repeat across independent training seeds and under a common same-task model-scale comparison? \\
+\addlinespace
+Test a further improvement on small Qwen &
+Completed a same-platform GSPO ratio-clipping ablation. The separate sequence-masking intervention remains planned. &
+Does an episode-level mask improve a fixed CISPO-style update, and how many trajectories does it remove? \\
+\addlinespace
+Use a \(t\)-test to quantify statistical evidence &
+Reported effect sizes and full validation curves for the available single-seed comparisons. &
+Collect independent paired training runs, then report the mean paired difference, confidence interval and \(p\)-value. \\
+\bottomrule
+\end{tabular}
+\caption{Coverage of the three directions discussed with the instructor. Planned comparisons are shown as open questions.}
+\label{tab:coverage}
+\end{table*}
+
+\subsection{A mechanism test beyond clipping}
+The first additional comparison we propose is CISPO-style with and without episode-level masking on Qwen2.5-0.5B Sokoban. \citet{arlarena2026} analyze low-ratio, negative-advantage sequences and apply filtering before computing their policy loss. The experiment would retain the CISPO-style ratio cap and alter whether selected episodes contribute to the policy gradient. For the constrained policy, an episode is a full Sokoban attempt, and a candidate mask rejects episode $i$ if $A_i<0$ and $s_i<e^{-\delta}$. This follows the sign of the released mask's old-versus-new log-ratio test. We would fix $\delta$ before evaluating the test split. For example, $\delta=0.003$ matches the value carried in the team's ALFWorld configuration, while a short development-only check could establish whether the mask engages in the adapted environment. The adaptation uses an episode as its sequence unit and requires that choice to be reported.
+
+Run both arms anew on the same Torch setup, with paired initialization, training seeds, map-generator settings and the 100-iteration budget. The earlier Colab CISPO-style result serves as context for this comparison. Hold the KL term and rewards fixed. For the masked arm, average the policy loss over retained episodes and record the denominator. If an update masks all episodes, omit its policy term and retain the KL term. Log the fraction below the threshold before masking, the actual masked fraction, the contribution of retained episodes, both KL diagnostics and task success. A reduction in severe drawdowns would support the intervention under that setup. Examining whether risk indicators rise before decline would bear on the proposed mechanism. A matched SAPO/SAPO-SM experiment could subsequently test whether the finding transfers to another tolerant surrogate.
+
+An independent change to the training signal would answer a different question. For small ALFWorld, a common candidate is supervised warm-starting on successful demonstrations drawn only from training tasks. A paired warm-start experiment would compare that initialization with the original instruction checkpoint under the same subsequent RL method, validation split and RL budget, and separately report the demonstration cost. This would test whether improving initial task competence helps overcome sparse success. We prioritize the Sokoban masking comparison because the task already supplies a measurable success signal and the comparison addresses the proposal's mechanism question.
+
+\subsection{Statistical analysis plan}
+For each prespecified pair, use independent training seeds shared between the two conditions. Fix the evaluation maps, decoding protocol and checkpoint in advance. The primary endpoint is final held-out success in Sokoban. We would analyze maximum drawdown as a separate stability endpoint. For the 4B official-method replication, the corresponding endpoint is final success on the fixed validation protocol. For seed $j$, let $d_j=p^{(\mathrm{treatment})}_j-p^{(\mathrm{control})}_j$. With $n$ independent seed pairs and nonzero sample standard deviation $s_d$, the paired statistic is $t=\bar d/(s_d/\sqrt{n})$ with $n-1$ degrees of freedom. We would report the individual seed differences, mean difference in percentage points, the 95\% confidence interval and a two-sided \(p\)-value. If both masking contrasts are treated as primary, we would adjust their two tests with Holm's procedure.
+
+A first replication set of three paired seeds gives a preliminary estimate of variation. The small degrees of freedom make inference sensitive to the distribution of paired differences, so we would increase repetitions where feasible and describe the uncertainty explicitly. For the existing Torch clipping ablation, seed 42 counts as one pair and two more distinct seeds would bring that comparison to three. The two queued 4B jobs add one pair if completed. Tests that treat the 192 attempts or the validation checkpoints as independent training repetitions would answer a different question and understate the uncertainty about retraining.
+
 \section{Limitations}
 Each completed comparison uses one training seed per method. Validation points share a training run, and Sokoban attempts on the same map are clustered. We report descriptive comparisons. An additional matched 4B pair with environment seed 42 and data-sampler seed 43 is queued as of this report, with vLLM seed 0. The completed ALFWorld results are limited to \texttt{valid\_seen}. Differences in model family, initialization, task, action space and training regime prevent a model-scale interpretation of the gap between 4B and 0.5B results.
 
 The official-method comparison changes aggregation as well as the policy surrogate. The paired ablation isolates the surrogate switch in the constrained Sokoban implementation, where log-ratio caps, gradient clipping and reference KL remain in use. The experiments do not measure whether low-ratio, negative-advantage trajectories precede failure or whether a masking intervention would prevent it. Per-map outcome records are unavailable for the archived Sokoban comparisons, and distinct seeds can generate identical board layouts.
 
 \section{Conclusion}
-The 4B ALFWorld comparison reproduces the qualitative pattern of early CISPO leadership and stronger later GSPO performance under one seed. A compact 0.5B Sokoban adaptation exhibits the same direction of stability difference. Its matched ablation shows that the GSPO-style clipping switch can materially affect the trajectory: under seed 42, clipping is associated with a smaller drawdown and 37 more successful held-out episodes out of 192. These results motivate paired seed repetitions and direct diagnostics of the proposed failure mechanism.
+The 4B ALFWorld comparison reproduces the qualitative pattern of early CISPO leadership and stronger later GSPO performance under one seed. A compact 0.5B Sokoban adaptation exhibits the same direction of stability difference. Its matched ablation shows that the GSPO-style clipping switch can materially affect the trajectory: under seed 42, clipping is associated with a smaller drawdown and 37 more successful held-out episodes out of 192. The strongest current conclusion concerns the tested settings. A matched small-model masking experiment would test a separate stability intervention, and independent paired seeds would quantify how reproducible both effects are.
 
 \bibliography{references}
 \end{document}
